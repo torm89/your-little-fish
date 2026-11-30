@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "id": "app.invizabel.nemo",
+  "id": "app.torm.nemo",
   "name": "nemo",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "api_version": "27.12.0",
-  "description": "Clownfish and others in an aquarium",
-  "author": "invizabel"
+  "description": "A clownfish, a jellyfish or a dolphin swimming freely in an aquarium",
+  "author": "torm, invizabel"
 }

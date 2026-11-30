@@ -1,12 +1,14 @@
 {
   "name": "nemo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.3.0",
   "description": "Clownfish and others in an aquarium",
-  "author": "invizabel",
+  "author": "torm (fork of invizabel/nemo)",
   "type": "module",
   "scripts": {
     "typecheck": "tsc",
+    "test": "node --test \"test/*.test.ts\"",
+    "postinstall": "patch-package",
     "build": "busy-cli build",
     "app:install": "busy-cli app install",
     "app:uninstall": "busy-cli app uninstall",
@@ -18,10 +20,11 @@
   },
   "devDependencies": {
     "@busy-app/cli": "^0.6.0",
+    "patch-package": "^8.0.1",
     "typescript": "~6.0.3",
     "vite": "8.1.4"
   },
   "dependencies": {
-    "@busy-app/busy-lib": "^0.21.1"
+    "@busy-app/busy-lib": "^1.0.1"
   }
 }

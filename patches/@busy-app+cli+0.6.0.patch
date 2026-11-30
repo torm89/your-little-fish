@@ -1,0 +1,14 @@
+diff --git a/node_modules/@busy-app/cli/dist/lib/fontMapsPlugin.js b/node_modules/@busy-app/cli/dist/lib/fontMapsPlugin.js
+index 39097c6..9c1bb5a 100644
+--- a/node_modules/@busy-app/cli/dist/lib/fontMapsPlugin.js
++++ b/node_modules/@busy-app/cli/dist/lib/fontMapsPlugin.js
+@@ -122,7 +122,8 @@ export function fontMaps(project) {
+                 return 'export const MAPS = [];\n';
+             // Importing a map that is not on disk would fail to resolve.
+             const fonts = [...found].filter((f) => known.has(f)).sort();
+-            const imports = fonts.map((f, i) => `import f${i} from '${resolve(maps, `${f}.json`)}';`).join('\n');
++            // JSON.stringify escapes Windows backslashes (busy-app/busy-tools#20).
++            const imports = fonts.map((f, i) => `import f${i} from ${JSON.stringify(resolve(maps, `${f}.json`))};`).join('\n');
+             return `${imports}\nexport const MAPS = [${fonts.map((_, i) => `f${i}`).join(', ')}];\n`;
+         },
+         handleHotUpdate({ file, server }) {
