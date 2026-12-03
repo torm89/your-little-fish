@@ -6,7 +6,7 @@ sourcecode:
   location:
     origin: https://github.com/torm89/your-little-fish.git
     commit_sha: 1f1b0d9161702f932a50306fdfb6bdac439f9bb7  # 1.0.0
-category: games
+category: art
 short_description: A little clownfish lives on your BUSY Bar. It swims at random and gets hungry. Press START to feed it.
 description: |
   A little clownfish lives on your BUSY Bar. It swims at random, never the same path twice, and it gets hungry. Keep it fed.
