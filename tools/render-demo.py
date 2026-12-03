@@ -1,7 +1,6 @@
 """Turns a recording into README pictures that look like the LED bar.
 
-python tools/render-demo.py <recording.pkl> docs <s,s,s,s,s>: writes feeding.gif,
-and levels.png from the screens at those seconds, starving to fed.
+python tools/render-demo.py <recording.pkl> docs: writes feeding.gif.
 """
 import pickle
 import sys
@@ -51,16 +50,3 @@ images = [leds(raw).convert("P", palette=Image.ADAPTIVE, colors=32) for raw in s
 images[0].save(out / "feeding.gif", save_all=True, append_images=images[1:], duration=durations, loop=0, optimize=True)
 print(f"feeding.gif: {len(images)} frames, {sum(durations) / 1000:.1f} s")
 
-
-def at(seconds):
-    return min(frames, key=lambda f: abs(f[0] - seconds))[1]
-
-
-# One screen per hunger level, starving first, as the recording went: picked by time.
-picks = [float(p) for p in sys.argv[3].split(",")]
-rows = [leds(at(s)) for s in picks]
-sheet = Image.new("RGB", (rows[0].width, sum(r.height for r in rows)), BG)
-for i, r in enumerate(rows):
-    sheet.paste(r, (0, i * r.height))
-sheet.save(out / "levels.png", optimize=True)
-print("levels.png")

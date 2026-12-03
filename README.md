@@ -19,8 +19,6 @@ The difference: the clownfish **swims at random** and **gets hungry**. Keep it f
 
 The frame shows how hungry the fish is. From fed to starving takes 8 hours by default.
 
-![The five hunger levels, from starving to fed](docs/levels.png)
-
 | Frame | Fish | Swims |
 | --- | --- | --- |
 | 🔴 blinking | starving | lies near the sand |
