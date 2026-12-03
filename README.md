@@ -1,8 +1,6 @@
-# 🐠 nemo, a fish to feed
+# 🐠 Your Little Fish
 
-A fork of [Invizabel/nemo](https://github.com/Invizabel/nemo), the aquarium for the BUSY Bar.
-
-The difference: the clownfish **swims at random** and **gets hungry**. Keep it fed.
+A little clownfish that lives on your BUSY Bar. It **swims at random** and **gets hungry**. Keep it fed.
 
 ![A starving fish is fed four pellets, one press of START each, and the frame goes from blinking red to green](docs/feeding.gif)
 
@@ -37,4 +35,4 @@ The frame shows how hungry the fish is. From fed to starving takes 8 hours by de
 
 ⚙️ Setting: `hunger_hours`, the hours from fed to starving (1 to 72).
 
-🎨 Pixel art by invizabel. ⚖️ GPL-3.0, like the original.
+🍴 Forked from [nemo](https://github.com/Invizabel/nemo) by invizabel, an aquarium with a fish on a fixed path. The fish and the aquarium are invizabel's pixel art. ⚖️ GPL-3.0, like the original.

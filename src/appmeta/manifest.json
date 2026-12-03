@@ -1,9 +1,9 @@
 {
   "format_version": 1,
-  "id": "app.torm.nemo",
-  "name": "nemo",
-  "version": "0.4.0",
+  "id": "io.github.torm89.little_fish",
+  "name": "Your Little Fish",
+  "version": "1.0.0",
   "api_version": "27.12.0",
-  "description": "A clownfish to keep fed: press START to drop in food",
-  "author": "torm, invizabel"
+  "description": "A little clownfish to keep fed: press START to drop in food",
+  "author": "torm"
 }

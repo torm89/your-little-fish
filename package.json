@@ -1,9 +1,9 @@
 {
-  "name": "nemo",
+  "name": "your-little-fish",
   "private": true,
-  "version": "0.4.0",
-  "description": "A clownfish to keep fed: press START to drop in food",
-  "author": "torm (fork of invizabel/nemo)",
+  "version": "1.0.0",
+  "description": "A little clownfish to keep fed: press START to drop in food",
+  "author": "torm",
   "type": "module",
   "scripts": {
     "typecheck": "tsc",

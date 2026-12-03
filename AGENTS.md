@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Instructions for AI coding agents working on `nemo` (`app.torm.nemo`), a JavaScript application for the BUSY Bar. [README.md](./README.md) is the user-facing description.
+Instructions for AI coding agents working on `Your Little Fish` (`io.github.torm89.little_fish`), a JavaScript application for the BUSY Bar. [README.md](./README.md) is the user-facing description.
 
 The app runs on the bar itself, in the firmware's embedded [JerryScript](https://compat-table.github.io/compat-table/es2016plus/#jerryscript3_0_0) runtime. It is not Node.js and not a browser.
 
