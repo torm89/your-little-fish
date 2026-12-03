@@ -1,170 +1,246 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { box, MAX_SPEED, sameScreen, screen, SPECIES, start, step, type Screen, type Species, type State } from "../src/core.ts";
+import {
+  BOX,
+  eat,
+  feed,
+  hungerAt,
+  hungerLevel,
+  MAX_PELLETS,
+  MAX_SPEED,
+  sandTop,
+  screen,
+  start,
+  STARVING,
+  step,
+  type Hunger,
+  type State,
+} from "../src/core.ts";
 
 const TICK = 50;
 const SEEDS = [1, 2, 3, 42, 1234567, 0xdeadbeef];
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+/** 8 hours from fed to starving, the default. */
+const LEVEL = 2 * HOUR;
+const T0 = Date.UTC(2026, 11, 3, 9, 0, 0);
 
-/** Runs a species for `ms` at the app's tick, handing each state to `see`. */
-function run(species: Species, seed: number, ms: number, see: (s: State) => void): State {
-  let s = start(species, seed);
-  for (let t = 0; t < ms; t += TICK) {
-    s = step(s, TICK);
+/** A fish whose hunger sits at `hunger` levels when the run starts. */
+function fishAt(seed: number, hunger: number): State {
+  return start(seed, T0, T0 - hunger * LEVEL);
+}
+
+/**
+ * Runs the fish for `ms` at the app's tick, showing each state to `see`,
+ * which only looks. With `feedEveryMs`, a pellet falls in that often.
+ */
+function run(s: State, ms: number, see: (s: State) => void = () => {}, feedEveryMs = 0): State {
+  const end = s.now + ms;
+  let fedAt = s.now;
+  while (s.now < end) {
+    s = step(s, s.now + TICK, LEVEL);
     see(s);
+    if (feedEveryMs > 0 && s.now - fedAt >= feedEveryMs) {
+      s = feed(s);
+      fedAt = s.now;
+    }
   }
   return s;
 }
 
-const TEN_MINUTES = 10 * 60 * 1000;
+const level = (s: State): Hunger => hungerLevel(hungerAt(s.zeroAt, s.now, LEVEL));
 
-test("every animal stays in the water", () => {
-  for (const species of SPECIES) {
-    const b = box(species);
-    for (const seed of SEEDS) {
-      run(species, seed, TEN_MINUTES, (s) => {
-        const { x, y } = screen(s);
-        assert.ok(x >= b.xMin && x <= b.xMax, `${species} seed ${seed}: x=${x}`);
-        assert.ok(y >= b.yMin && y <= b.yMax, `${species} seed ${seed}: y=${y}`);
-      });
-    }
-  }
+// --- Hunger ---
+
+test("hunger grows one level every two hours, and stops at starving", () => {
+  const at = (h: number) => hungerLevel(hungerAt(T0, T0 + h * HOUR, LEVEL));
+  assert.deepEqual([0, 1.9, 2, 4, 6, 7.99, 8, 30].map(at), [0, 0, 1, 2, 3, 3, 4, 4]);
+  // A clock set back does not make the fish fuller than fed.
+  assert.equal(hungerAt(T0, T0 - HOUR, LEVEL), 0);
 });
 
-test("nobody swims faster than the fastest burst", () => {
-  for (const species of SPECIES) {
-    for (const seed of SEEDS) {
-      run(species, seed, TEN_MINUTES, (s) => {
-        assert.ok(Math.hypot(s.body.vx, s.body.vy) <= MAX_SPEED + 1e-9, `${species} seed ${seed}`);
-      });
-    }
+test("each pellet takes one level off: a starving fish needs four", () => {
+  let zeroAt = T0 - 30 * HOUR; // starving, long ago
+  const levels: Hunger[] = [];
+  for (let i = 0; i < 4; i++) {
+    zeroAt = eat(zeroAt, T0, LEVEL);
+    levels.push(hungerLevel(hungerAt(zeroAt, T0, LEVEL)));
   }
+  assert.deepEqual(levels, [3, 2, 1, 0]);
+  // And never below zero.
+  assert.equal(eat(T0 - 0.5 * LEVEL, T0, LEVEL), T0);
 });
 
-test("a fish or dolphin never swims backwards", () => {
-  for (const species of ["fish", "dolphin"] as const) {
-    for (const seed of SEEDS) {
-      run(species, seed, TEN_MINUTES, (s) => {
-        if (s.species === "jellyfish" || Math.abs(s.body.vx) < 0.6) return;
-        assert.equal(Math.sign(s.body.vx), s.facing, `${species} seed ${seed} at ${s.t} ms`);
-      });
-    }
-  }
+// --- Pellets ---
+
+test("a pellet falls in at the top; no more than five at once", () => {
+  let s = fishAt(1, 0);
+  for (let i = 0; i < 9; i++) s = feed(s);
+  assert.equal(s.pellets.length, MAX_PELLETS);
+  for (const p of s.pellets) assert.ok(p.y < 2 && p.x > 1 && p.x < 71);
 });
 
-test("the fish roams the whole tank, turns, darts and rests", () => {
+test("a fed fish turns food down: the pellet lands on the sand and dissolves", () => {
   for (const seed of SEEDS) {
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let turns = 0;
-    let resting = 0;
-    let fast = 0;
-    let facing = 0;
-    run("fish", seed, TEN_MINUTES, (s) => {
-      if (s.species !== "fish") return;
-      minX = Math.min(minX, s.body.x);
-      maxX = Math.max(maxX, s.body.x);
-      if (facing !== 0 && s.facing !== facing) turns++;
-      facing = s.facing;
-      const speed = Math.hypot(s.body.vx, s.body.vy);
-      if (speed < 0.5) resting += TICK;
-      if (speed > 7) fast += TICK;
-    });
-    assert.ok(maxX - minX > 40, `seed ${seed}: roamed ${maxX - minX} px`);
-    assert.ok(turns > 20, `seed ${seed}: ${turns} turns`);
-    assert.ok(resting > TEN_MINUTES * 0.05, `seed ${seed}: rested ${resting} ms`);
-    assert.ok(fast > 0, `seed ${seed}: never darted`);
-  }
-});
-
-test("a swimmer heading somewhere never stalls on one pixel", () => {
-  for (const species of ["fish", "dolphin"] as const) {
-    for (const seed of SEEDS) {
-      let since = 0;
-      let at = "";
-      run(species, seed, TEN_MINUTES, (s) => {
-        const { x, y } = screen(s);
-        const here = `${x},${y}`;
-        if (s.act.kind !== "swim" || here !== at) since = s.t;
-        at = here;
-        assert.ok(s.t - since < 1000, `${species} seed ${seed}: stuck at ${here} from ${since} ms`);
-      });
-    }
-  }
-});
-
-test("the tail beats faster the faster the animal swims", () => {
-  for (const species of ["fish", "dolphin"] as const) {
-    for (const seed of SEEDS) {
-      // Beats per second, by speed in px/s rounded down to 2 px/s bands.
-      const bands = new Map<number, { sum: number; n: number }>();
-      run(species, seed, TEN_MINUTES, (s) => {
-        if (s.act.kind !== "swim") return;
-        const band = 2 * Math.floor(Math.hypot(s.body.vx, s.body.vy) / 2);
-        const b = bands.get(band) ?? { sum: 0, n: 0 };
-        bands.set(band, { sum: b.sum + s.body.beat, n: b.n + 1 });
-      });
-      // Only bands with enough time in them, slow to fast.
-      const rates = [...bands.entries()]
-        .filter(([, b]) => b.n > 100)
-        .sort(([a], [b]) => a - b)
-        .map(([, b]) => b.sum / b.n);
-      assert.ok(rates.length >= 3, `${species} seed ${seed}: too few speeds`);
-      for (let i = 1; i < rates.length; i++) {
-        assert.ok(rates[i] > rates[i - 1], `${species} seed ${seed}: ${rates.map((r) => r.toFixed(2)).join(" < ")}`);
+    let s = feed(fishAt(seed, 0.2));
+    let landed = false;
+    s = run(s, 20_000, (x) => {
+      const p = x.pellets[0];
+      if (p && p.landedAt !== null) {
+        landed = true;
+        assert.equal(Math.round(p.y), sandTop(Math.round(p.x)) - 1, "rests on the sand");
       }
-      // In proportion to speed, as in real fish: not a fixed rate with a little added for speed.
-      assert.ok(rates[rates.length - 1] > 4 * rates[0], `${species} seed ${seed}: ${rates.map((r) => r.toFixed(2)).join(" < ")}`);
+    });
+    assert.equal(s.meals, 0, `seed ${seed}`);
+    assert.ok(landed, `seed ${seed}: never landed`);
+    assert.equal(s.pellets.length, 0, `seed ${seed}: did not dissolve`);
+  }
+});
+
+test("a hungry fish chases a pellet and eats it, one level less hungry", () => {
+  let caught = 0;
+  for (let seed = 1; seed <= 50; seed++) {
+    const s0 = feed(fishAt(seed, 2.5));
+    const s = run(s0, 15_000);
+    if (s.meals === 1) {
+      caught++;
+      assert.equal(level(s), 1, `seed ${seed}`);
+      assert.equal(s.pellets.length, 0);
+    }
+  }
+  // It only misses when the pellet falls far away and sinks out of reach.
+  assert.ok(caught >= 45, `caught ${caught} of 50`);
+});
+
+test("a starving fish fed four pellets is fed again", () => {
+  for (const seed of SEEDS) {
+    let s = fishAt(seed, 30);
+    assert.equal(level(s), STARVING);
+    // One pellet at a time, as a person pressing START would.
+    for (let i = 0; i < 4 && s.meals === i; i++) s = run(feed(s), 15_000);
+    assert.equal(s.meals, 4, `seed ${seed}`);
+    assert.equal(level(s), 0, `seed ${seed}`);
+  }
+});
+
+// --- Swimming ---
+
+const TEN_MINUTES = 10 * MINUTE;
+
+test("the fish stays in the water, at every hunger, with food or without", () => {
+  for (const seed of SEEDS) {
+    for (const hunger of [0, 1.5, 2.5, 3.5, 4]) {
+      let meals = 0;
+      run(
+        fishAt(seed, hunger),
+        TEN_MINUTES,
+        (x) => {
+          const { fish } = screen(x, LEVEL);
+          assert.ok(fish.x >= BOX.xMin && fish.x <= BOX.xMax && fish.y >= BOX.yMin && fish.y <= BOX.yMax);
+          assert.ok(Math.hypot(x.body.vx, x.body.vy) <= MAX_SPEED + 1e-9);
+          meals = x.meals;
+        },
+        20_000,
+      );
+      if (hunger >= 1) assert.ok(meals > 0, `seed ${seed} hunger ${hunger}: never ate`);
     }
   }
 });
 
-test("a coasting tail is held straight", () => {
-  for (const species of ["fish", "dolphin"] as const) {
+test("the fish never swims backwards", () => {
+  for (const seed of SEEDS) {
+    run(fishAt(seed, 1.5), TEN_MINUTES, (s) => {
+      if (Math.abs(s.body.vx) < 0.6) return;
+      assert.equal(Math.sign(s.body.vx), s.facing, `seed ${seed} at ${s.now - T0} ms`);
+    });
+  }
+});
+
+test("hungrier, the fish swims slower and lower", () => {
+  const habits = (hunger: number) => {
+    let speed = 0;
+    let depth = 0;
+    let n = 0;
     for (const seed of SEEDS) {
-      run(species, seed, TEN_MINUTES, (s) => {
-        if (s.act.kind !== "brake") return;
-        assert.equal(screen(s).look.pose, "straight", `${species} seed ${seed} at ${s.t} ms`);
+      run(fishAt(seed, hunger), TEN_MINUTES, (s) => {
+        speed += Math.hypot(s.body.vx, s.body.vy);
+        depth += s.body.y;
+        n++;
       });
     }
+    return { speed: speed / n, depth: depth / n };
+  };
+  // Hunger keeps its level through ten minutes from these starting points.
+  const fed = habits(0);
+  const hungry = habits(2.5);
+  const starving = habits(30);
+  assert.ok(fed.speed > hungry.speed && hungry.speed > starving.speed, `${fed.speed} > ${hungry.speed} > ${starving.speed}`);
+  assert.ok(starving.depth > fed.depth + 1.5, `starving at ${starving.depth}, fed at ${fed.depth}`);
+});
+
+test("the tail beats in proportion to speed", () => {
+  for (const seed of SEEDS) {
+    const bands = new Map<number, { sum: number; n: number }>();
+    run(fishAt(seed, 0), TEN_MINUTES, (s) => {
+      if (s.act.kind !== "swim") return;
+      const band = 2 * Math.floor(Math.hypot(s.body.vx, s.body.vy) / 2);
+      const b = bands.get(band) ?? { sum: 0, n: 0 };
+      bands.set(band, { sum: b.sum + s.body.beat, n: b.n + 1 });
+    });
+    const rates = [...bands.entries()]
+      .filter(([, b]) => b.n > 100)
+      .sort(([a], [b]) => a - b)
+      .map(([, b]) => b.sum / b.n);
+    assert.ok(rates.length >= 3, `seed ${seed}: too few speeds`);
+    for (let i = 1; i < rates.length; i++) assert.ok(rates[i] > rates[i - 1], `seed ${seed}: ${rates.join(" < ")}`);
+    // In proportion, not a fixed rate with a little added for speed.
+    assert.ok(rates[rates.length - 1] > 4 * rates[0], `seed ${seed}: ${rates.join(" < ")}`);
   }
 });
 
-test("the dolphin keeps moving", () => {
+test("a braking fish holds its tail straight", () => {
   for (const seed of SEEDS) {
-    let still = 0;
-    run("dolphin", seed, TEN_MINUTES, (s) => {
-      if (Math.hypot(s.body.vx, s.body.vy) < 0.5) still += TICK;
+    run(fishAt(seed, 0), TEN_MINUTES, (s) => {
+      if (s.act.kind === "brake") assert.equal(screen(s, LEVEL).fish.pose, "straight");
     });
-    // Only while turning around.
-    assert.ok(still < TEN_MINUTES * 0.25, `seed ${seed}: still for ${still} ms`);
   }
 });
 
-test("a jellyfish rises when it pulses and sinks between pulses", () => {
+test("a swimming fish never stalls on one pixel", () => {
   for (const seed of SEEDS) {
-    let pulses = 0;
-    let rising = 0;
-    let sinking = 0;
-    let before: State | null = null;
-    run("jellyfish", seed, TEN_MINUTES, (s) => {
-      if (s.species !== "jellyfish") return;
-      if (s.act.kind === "pulse" && before?.species === "jellyfish" && before.act.kind === "drift") pulses++;
-      if (s.act.kind === "pulse") {
-        assert.equal(screen(s).look.pose, "squeeze");
-        if (s.body.vy < 0) rising++;
-      } else if (s.body.vy > 0) sinking++;
-      before = s;
+    let since = 0;
+    let at = "";
+    run(fishAt(seed, 1.5), TEN_MINUTES, (s) => {
+      const { x, y } = screen(s, LEVEL).fish;
+      const here = `${x},${y}`;
+      if (s.act.kind !== "swim" || here !== at) since = s.now;
+      at = here;
+      assert.ok(s.now - since < 1000, `seed ${seed}: stuck at ${here}`);
     });
-    assert.ok(pulses > 100, `seed ${seed}: ${pulses} pulses`);
-    assert.ok(rising > 0 && sinking > 0);
   }
+});
+
+// --- Screen ---
+
+test("the frame blinks only while the fish is starving", () => {
+  const blinks = (hunger: number) => {
+    const seen = new Set<boolean>();
+    run(fishAt(1, hunger), 5000, (s) => {
+      seen.add(screen(s, LEVEL).frameOn);
+    });
+    return seen.size === 2;
+  };
+  assert.equal(blinks(3.5), false);
+  assert.equal(blinks(30), true);
 });
 
 test("the same seed gives the same swim", () => {
-  const trace = (seed: number): Screen[] => {
-    const out: Screen[] = [];
-    run("fish", seed, 60_000, (s) => out.push(screen(s)));
+  const trace = (seed: number) => {
+    const out: string[] = [];
+    run(feed(fishAt(seed, 2.5)), MINUTE, (s) => {
+      out.push(JSON.stringify(screen(s, LEVEL)));
+    });
     return out;
   };
   assert.deepEqual(trace(7), trace(7));
@@ -172,27 +248,22 @@ test("the same seed gives the same swim", () => {
 });
 
 test("the screen changes only a few times a second", () => {
-  for (const species of SPECIES) {
-    for (const seed of SEEDS) {
-      let changes = 0;
-      let shown: Screen | null = null;
-      run(species, seed, TEN_MINUTES, (s) => {
-        const next = screen(s);
-        if (shown === null || !sameScreen(shown, next)) changes++;
-        shown = next;
-      });
-      const perSecond = changes / (TEN_MINUTES / 1000);
-      assert.ok(perSecond < 12, `${species} seed ${seed}: ${perSecond.toFixed(1)} draws/s`);
-    }
+  for (const seed of SEEDS) {
+    let changes = 0;
+    let shown = "";
+    run(fishAt(seed, 0), TEN_MINUTES, (s) => {
+      const key = JSON.stringify(screen(s, LEVEL));
+      if (key !== shown) changes++;
+      shown = key;
+    });
+    assert.ok(changes / (TEN_MINUTES / 1000) < 12, `seed ${seed}: ${changes} changes`);
   }
 });
 
-test("a long stall does not throw the animal out of the water", () => {
-  for (const species of SPECIES) {
-    const b = box(species);
-    let s = start(species, 5);
-    for (let i = 0; i < 200; i++) s = step(s, i % 10 === 0 ? 60_000 : TICK);
-    const { x, y } = screen(s);
-    assert.ok(x >= b.xMin && x <= b.xMax && y >= b.yMin && y <= b.yMax);
-  }
+test("a long stall moves the clock but does not throw the fish out", () => {
+  let s = fishAt(5, 0);
+  s = step(s, s.now + 3 * HOUR, LEVEL);
+  assert.equal(level(s), 1, "three hours of hunger count");
+  const { fish } = screen(s, LEVEL);
+  assert.ok(fish.x >= BOX.xMin && fish.x <= BOX.xMax && fish.y >= BOX.yMin && fish.y <= BOX.yMax);
 });

@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 
 import { configFromSettings } from "../src/config.ts";
-import { HEIGHT, SIZES, WATER as TANK, WIDTH } from "../src/core.ts";
-import { BACKGROUND, DOLPHIN, FISH, JELLYFISH, type Art } from "../src/sprites.ts";
-import { animal, WATER } from "../src/view.ts";
+import { FISH_SIZE, HEIGHT, MAX_PELLETS, sandTop, WATER as TANK, WIDTH, type Screen } from "../src/core.ts";
+import { BACKGROUND, FISH, type Art } from "../src/sprites.ts";
+import { elements, FRAME, WATER } from "../src/view.ts";
 
 function checkArt(name: string, art: Art, width: number, height: number): void {
   assert.equal(art.grid.length, height, `${name}: height`);
@@ -14,35 +15,69 @@ function checkArt(name: string, art: Art, width: number, height: number): void {
   }
 }
 
-test("every sprite has its species' size and only known colors", () => {
-  for (const [pose, art] of Object.entries(FISH)) checkArt(`fish ${pose}`, art, SIZES.fish.width, SIZES.fish.height);
-  for (const [pose, art] of Object.entries(DOLPHIN)) checkArt(`dolphin ${pose}`, art, SIZES.dolphin.width, SIZES.dolphin.height);
-  for (const [pose, art] of Object.entries(JELLYFISH)) checkArt(`jellyfish ${pose}`, art, SIZES.jellyfish.width, SIZES.jellyfish.height);
+const SCREEN: Screen = {
+  fish: { pose: "straight", facing: 1, x: 10, y: 3 },
+  pellets: [{ x: 30, y: 4 }],
+  hunger: 2,
+  frameOn: true,
+};
+
+test("every sprite has the fish's size and only known colors", () => {
+  for (const [pose, art] of Object.entries(FISH)) checkArt(`fish ${pose}`, art, FISH_SIZE.width, FISH_SIZE.height);
   checkArt("background", BACKGROUND, WIDTH, HEIGHT);
 });
 
-test("the sand never rises into the water the animals use", () => {
+test("the sand never rises into the water the fish uses", () => {
+  for (let x = TANK.left; x < TANK.right; x++) assert.ok(sandTop(x) >= TANK.bottom, `column ${x}`);
   for (let y = TANK.top; y < TANK.bottom; y++) {
     assert.equal(BACKGROUND.grid[y].slice(TANK.left, TANK.right), "w".repeat(TANK.right - TANK.left), `row ${y}`);
   }
 });
 
-test("the animal is drawn over the water, mirrored when facing left", () => {
-  const right = animal({ look: { species: "fish", pose: "straight", facing: 1 }, x: 10, y: 3 });
-  const left = animal({ look: { species: "fish", pose: "straight", facing: -1 }, x: 10, y: 3 });
-  assert.ok((right.z_index ?? 0) > (WATER.z_index ?? 0));
-  assert.equal(right.type, "xpmbitmap");
-  assert.equal(left.type, "xpmbitmap");
-  if (right.type !== "xpmbitmap" || left.type !== "xpmbitmap") return;
-  assert.notEqual(right.data, left.data);
+test("the same elements always, by id and type, each on its own layer", () => {
+  const a = elements(SCREEN);
+  const b = elements({ ...SCREEN, pellets: [], frameOn: false, fish: { ...SCREEN.fish, facing: -1 } });
+  assert.deepEqual(
+    a.map((e) => [e.id, e.type]),
+    b.map((e) => [e.id, e.type]),
+  );
+  assert.equal(a.filter((e) => e.id.startsWith("pellet")).length, MAX_PELLETS);
+  const layers = [WATER, ...a].map((e) => e.z_index);
+  assert.equal(new Set(layers).size, layers.length, "two elements share a z_index");
+});
+
+test("the frame takes the hunger's color, and goes dark when it blinks off", () => {
+  const frame = (s: Screen) => elements(s).find((e) => e.id === "frame");
+  for (const hunger of [0, 1, 2, 3, 4] as const) {
+    const f = frame({ ...SCREEN, hunger });
+    assert.ok(f && f.type === "rectangle" && f.border_color === FRAME[hunger]);
+  }
+  const off = frame({ ...SCREEN, hunger: 4, frameOn: false });
+  assert.ok(off && off.type === "rectangle" && off.border_color === "#00000000");
+});
+
+test("the fish is mirrored when facing left", () => {
+  const fish = (s: Screen) => elements(s).find((e) => e.id === "fish");
+  const right = fish(SCREEN);
+  const left = fish({ ...SCREEN, fish: { ...SCREEN.fish, facing: -1 } });
+  assert.ok(right?.type === "xpmbitmap" && left?.type === "xpmbitmap");
   assert.ok(right.data.includes("aa.aaba."));
   assert.ok(left.data.includes(".abaa.aa"));
 });
 
-test("settings pick the animal, and a bad value falls back loudly", () => {
-  assert.deepEqual(configFromSettings({ fish: "dolphin" }), { config: { species: "dolphin" }, problems: [] });
-  assert.deepEqual(configFromSettings(null), { config: { species: "fish" }, problems: [] });
-  const bad = configFromSettings({ fish: "shark" });
-  assert.equal(bad.config.species, "fish");
+test("settings set how fast the fish gets hungry, and a bad value falls back loudly", () => {
+  assert.deepEqual(configFromSettings({ hunger_hours: 4 }), { config: { levelMs: 3_600_000 }, problems: [] });
+  assert.deepEqual(configFromSettings(null), { config: { levelMs: 7_200_000 }, problems: [] });
+  const bad = configFromSettings({ hunger_hours: 0 });
+  assert.equal(bad.config.levelMs, 7_200_000);
   assert.equal(bad.problems.length, 1);
+});
+
+test("the eating sound is short, quiet and not silent", () => {
+  const pcm = readFileSync(new URL("../src/sounds/eat.snd", import.meta.url));
+  const samples = pcm.length / 2;
+  let peak = 0;
+  for (let i = 0; i < samples; i++) peak = Math.max(peak, Math.abs(pcm.readInt16LE(i * 2)));
+  assert.ok(samples / 44_100 < 0.25, "short");
+  assert.ok(peak > 1000 && peak < 0.4 * 32767, `peak ${peak}`);
 });

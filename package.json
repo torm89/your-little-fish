@@ -1,8 +1,8 @@
 {
   "name": "nemo",
   "private": true,
-  "version": "0.3.0",
-  "description": "Clownfish and others in an aquarium",
+  "version": "0.4.0",
+  "description": "A clownfish to keep fed: press START to drop in food",
   "author": "torm (fork of invizabel/nemo)",
   "type": "module",
   "scripts": {
