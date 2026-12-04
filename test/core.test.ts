@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import {
+  advance,
   BOX,
+  CALL_EVERY_MS,
   eat,
   feed,
   hungerAt,
@@ -15,6 +17,7 @@ import {
   STARVING,
   step,
   type Hunger,
+  type Sound,
   type State,
 } from "../src/core.ts";
 
@@ -25,6 +28,8 @@ const HOUR = 60 * MINUTE;
 /** 8 hours from fed to starving, the default. */
 const LEVEL = 2 * HOUR;
 const T0 = Date.UTC(2026, 11, 3, 9, 0, 0);
+/** The default settings: the fish calls for 10 minutes at each hunger. */
+const CONFIG = { levelMs: LEVEL, callMs: 10 * MINUTE };
 
 /** A fish whose hunger sits at `hunger` levels when the run starts. */
 function fishAt(seed: number, hunger: number): State {
@@ -266,4 +271,91 @@ test("a long stall moves the clock but does not throw the fish out", () => {
   assert.equal(level(s), 1, "three hours of hunger count");
   const { fish } = screen(s, LEVEL);
   assert.ok(fish.x >= BOX.xMin && fish.x <= BOX.xMax && fish.y >= BOX.yMin && fish.y <= BOX.yMax);
+});
+
+// --- Calling for food ---
+
+/** Runs the app's loop for `ms`, collecting the sounds it would play, with when. */
+function listen(
+  s: State,
+  ms: number,
+  feedAt: readonly number[] = [],
+  config = CONFIG,
+): { state: State; heard: { at: number; sound: Sound }[] } {
+  const heard: { at: number; sound: Sound }[] = [];
+  const end = s.now + ms;
+  const feeds = [...feedAt];
+  while (s.now < end) {
+    if (feeds.length > 0 && s.now - T0 >= feeds[0]) {
+      feeds.shift();
+      s = feed(s);
+    }
+    const next = advance(s, s.now + TICK, config);
+    s = next.state;
+    if (next.sound) heard.push({ at: s.now - T0, sound: next.sound });
+  }
+  return { state: s, heard };
+}
+
+test("a fed fish is quiet", () => {
+  assert.deepEqual(listen(fishAt(1, 0), 30 * MINUTE).heard, []);
+});
+
+test("a fish already hungry calls at once, then again at its level's pace", () => {
+  const { heard } = listen(fishAt(1, 3), 7 * MINUTE);
+  assert.deepEqual(
+    heard.map((h) => h.at),
+    [TICK, TICK + CALL_EVERY_MS[3], TICK + 2 * CALL_EVERY_MS[3]],
+  );
+  assert.ok(heard.every((h) => h.sound.kind === "call" && h.sound.hunger === 3));
+});
+
+test("getting hungrier calls at once, with the more urgent sound", () => {
+  // Just short of hungrier: one call now, the next on crossing the level.
+  const { heard } = listen(fishAt(1, 1.99), 30 * MINUTE);
+  const calls = heard.map((h) => (h.sound.kind === "call" ? h.sound.hunger : 0));
+  assert.deepEqual(calls.slice(0, 2), [1, 2]);
+  assert.ok(Math.abs(heard[1].at - 0.01 * LEVEL) <= TICK, `called at ${heard[1].at} ms`);
+});
+
+test("the calls grow more frequent the hungrier the fish", () => {
+  for (const h of [1, 2, 3] as const) assert.ok(CALL_EVERY_MS[h + 1] < CALL_EVERY_MS[h]);
+});
+
+test("eating pops, never chimes, and resets the calls", () => {
+  for (const seed of SEEDS) {
+    const { heard } = listen(fishAt(seed, 3.5), 2 * MINUTE + 30_000, [10_000]);
+    const pop = heard.findIndex((h) => h.sound.kind === "eat");
+    assert.ok(pop > 0, `seed ${seed}: never ate`);
+    // Before: the call at launch. After: one level less hungry, so the next call waits.
+    assert.deepEqual(heard.slice(0, pop).map((h) => h.at), [TICK]);
+    assert.ok(heard.slice(pop + 1).every((h) => h.sound.kind === "eat"), `seed ${seed}: chimed after eating`);
+  }
+});
+
+test("at one hunger the fish calls for callMs, then falls silent until it gets hungrier", () => {
+  // Starving calls every minute: ten calls in ten minutes, then quiet.
+  const starving = listen(fishAt(1, 4), 30 * MINUTE).heard;
+  assert.deepEqual(
+    starving.map((h) => h.at),
+    Array.from({ length: 10 }, (_, i) => TICK + i * CALL_EVERY_MS[4]),
+  );
+  // Silent at "very hungry", it calls again on starving.
+  const config = { levelMs: LEVEL, callMs: 5 * MINUTE };
+  const { heard } = listen(fishAt(1, 3.9), 0.1 * LEVEL + 1.5 * MINUTE, [], config);
+  const calls = heard.map((h) => (h.sound.kind === "call" ? h.sound.hunger : 0));
+  assert.deepEqual(calls, [3, 3, 4, 4]);
+});
+
+test("a new call limit counts at once, even in the middle of calling", () => {
+  // Starving with a 10-minute limit: calls at 0, 1 and 2 minutes.
+  let { state } = listen(fishAt(1, 4), 2.5 * MINUTE);
+  // Cut to 2 minutes: already past it, so silent.
+  const shorter = { levelMs: LEVEL, callMs: 2 * MINUTE };
+  const quiet = listen(state, 5 * MINUTE, [], shorter);
+  assert.deepEqual(quiet.heard, []);
+  state = quiet.state;
+  // Raised to 10 minutes again: the calls go on, up to 10 minutes from the first.
+  const heard = listen(state, 10 * MINUTE).heard.map((h) => h.at);
+  assert.deepEqual(heard, [7.5 * MINUTE + TICK, 8.5 * MINUTE + TICK, 9.5 * MINUTE + TICK]);
 });

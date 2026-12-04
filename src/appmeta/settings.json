@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "version": 2,
+  "version": 3,
   "fields": {
     "hunger_hours": {
       "type": "integer",
@@ -9,6 +9,15 @@
       "default": 8,
       "min": 1,
       "max": 72,
+      "step": 1
+    },
+    "max_call_min": {
+      "type": "integer",
+      "label": "Calls for (min)",
+      "description": "Minutes a hungry fish calls at each hunger level before it falls silent.",
+      "default": 10,
+      "min": 1,
+      "max": 1440,
       "step": 1
     }
   }

@@ -2,7 +2,7 @@ import { appsSettingsGet, audioPlay, displayDraw } from "@busy-app/busy-lib";
 import { device } from "@shared/device";
 import manifest from "./appmeta/manifest.json";
 import { configFromSettings } from "./config.ts";
-import { feed, screen, start, step, type State } from "./core.ts";
+import { advance, feed, screen, soundPath, start, type State } from "./core.ts";
 import { elements, WATER, type Element } from "./view.ts";
 
 /** The name the app draws under; the device clears elements by this id. */
@@ -16,10 +16,23 @@ const TICK_MS = 50;
 
 /** Where `zeroAt`, the one number behind hunger, is kept between launches. */
 const HUNGER_KEY = "zeroAt";
-const EAT_SOUND = "sounds/eat.snd";
+
+/** How often settings are read again: a change takes effect within this. */
+const SETTINGS_EVERY_MS = 30_000;
 
 function report(err: unknown): void {
   console.error(`${APP}: ${err instanceof Error ? err.message : String(err)}`);
+}
+
+/** The stored settings, or null when the read fails, which is reported. */
+function readSettings(): Promise<Record<string, unknown> | null> {
+  return appsSettingsGet(device, { app_id: APP }).then(
+    (doc) => doc.values as Record<string, unknown>,
+    (err: unknown) => {
+      report(err);
+      return null;
+    },
+  );
 }
 
 /**
@@ -93,6 +106,7 @@ function createDisplay() {
 function main(): void {
   const display = createDisplay();
   let timer: ReturnType<typeof setInterval> | undefined;
+  let settingsTimer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   /** START presses not yet turned into pellets: the next tick drops them in. */
   let feeds = 0;
@@ -105,24 +119,44 @@ function main(): void {
     } else if (event.key === "back") {
       stopped = true;
       if (timer !== undefined) clearInterval(timer);
+      if (settingsTimer !== undefined) clearTimeout(settingsTimer);
       // Not from inside this handler: with nothing left, unbinding stops the app on the spot.
       setTimeout(unbind, 0);
     }
   });
 
-  // A failed read is reported and falls back to the defaults, never silently.
-  void appsSettingsGet(device, { app_id: APP })
-    .then(
-      (doc) => doc.values as Record<string, unknown>,
-      (err: unknown) => {
-        report(err);
-        return null;
-      },
-    )
+  void readSettings()
     .then((values) => {
       if (stopped) return;
-      const { config, problems } = configFromSettings(values);
-      for (const problem of problems) report(new Error(`${problem}, using the default`));
+      // A failed read at launch falls back to the defaults.
+      let config = configFromSettings(values).config;
+      let reported = "";
+      const apply = (values: Record<string, unknown> | null): void => {
+        const next = configFromSettings(values);
+        // A bad value is reported when it appears, not on every read.
+        const problems = next.problems.join("\n");
+        if (problems !== reported) for (const problem of next.problems) report(new Error(`${problem}, using the default`));
+        reported = problems;
+        config = next.config;
+      };
+      apply(values);
+
+      // Settings are read again and again: a change takes effect without a
+      // restart. One read at a time; a failed one keeps the settings in use.
+      const refresh = (): void => {
+        settingsTimer = setTimeout(() => {
+          settingsTimer = undefined;
+          void readSettings()
+            .then((values) => {
+              if (!stopped && values !== null) apply(values);
+            })
+            .catch(report)
+            .finally(() => {
+              if (!stopped) refresh();
+            });
+        }, SETTINGS_EVERY_MS);
+      };
+      refresh();
 
       const now = Date.now();
       const zeroAt = loadZeroAt(now);
@@ -141,11 +175,11 @@ function main(): void {
       timer = setInterval(() => {
         const before = state;
         for (; feeds > 0; feeds--) state = feed(state);
-        state = step(state, Date.now(), config.levelMs);
-        if (state.meals !== before.meals) {
-          saveZeroAt(state.zeroAt);
-          void audioPlay(device, { application_name: APP, path: EAT_SOUND }).catch(report);
-        }
+        const next = advance(state, Date.now(), config);
+        state = next.state;
+        if (state.meals !== before.meals) saveZeroAt(state.zeroAt);
+        // Every sound is shorter than the gap to the next, so none is stopped.
+        if (next.sound) void audioPlay(device, { application_name: APP, path: soundPath(next.sound) }).catch(report);
         draw(state);
       }, TICK_MS);
     })

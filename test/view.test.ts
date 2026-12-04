@@ -65,12 +65,15 @@ test("the fish is mirrored when facing left", () => {
   assert.ok(left.data.includes(".abaa.aa"));
 });
 
-test("settings set how fast the fish gets hungry, and a bad value falls back loudly", () => {
-  assert.deepEqual(configFromSettings({ hunger_hours: 4 }), { config: { levelMs: 3_600_000 }, problems: [] });
-  assert.deepEqual(configFromSettings(null), { config: { levelMs: 7_200_000 }, problems: [] });
-  const bad = configFromSettings({ hunger_hours: 0 });
-  assert.equal(bad.config.levelMs, 7_200_000);
-  assert.equal(bad.problems.length, 1);
+test("settings set how fast the fish gets hungry and how long it calls, and a bad value falls back loudly", () => {
+  assert.deepEqual(configFromSettings({ hunger_hours: 4, max_call_min: 3 }), {
+    config: { levelMs: 3_600_000, callMs: 180_000 },
+    problems: [],
+  });
+  assert.deepEqual(configFromSettings(null), { config: { levelMs: 7_200_000, callMs: 600_000 }, problems: [] });
+  const bad = configFromSettings({ hunger_hours: 0, max_call_min: 1.5 });
+  assert.deepEqual(bad.config, { levelMs: 7_200_000, callMs: 600_000 });
+  assert.equal(bad.problems.length, 2);
 });
 
 test("the eating sound is short, quiet and not silent", () => {

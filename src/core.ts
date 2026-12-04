@@ -8,6 +8,8 @@
  * in pixels per second.
  */
 
+import type { Config } from "./config.ts";
+
 export const WIDTH = 72;
 export const HEIGHT = 16;
 
@@ -133,8 +135,36 @@ export type State = {
   readonly pellets: readonly Pellet[];
   /** When hunger was last zero; see hungerAt. */
   readonly zeroAt: number;
-  /** Pellets eaten so far: the app plays a sound and saves `zeroAt` when it grows. */
+  /** Pellets eaten so far: the app saves `zeroAt` when it grows. */
   readonly meals: number;
+  /**
+   * The hunger the fish last called out at, since when, and when it calls
+   * again; see advance.
+   */
+  readonly call: { readonly hunger: Hunger; readonly since: number; readonly nextAt: number };
+};
+
+/**
+ * A sound to play once: the pop of a pellet eaten, or the fish calling for
+ * food, the same note as the Alerter's chimes, more urgent the hungrier.
+ */
+export type Sound = { readonly kind: "eat" } | { readonly kind: "call"; readonly hunger: Exclude<Hunger, 0> };
+
+export function soundPath(sound: Sound): string {
+  return sound.kind === "eat" ? "sounds/eat.snd" : `sounds/hungry-${sound.hunger}.snd`;
+}
+
+/**
+ * How often a hungry fish calls: at once on getting hungrier, then again
+ * this often, until it is fed or has called for `callMs` at this hunger.
+ * A fed fish is quiet.
+ */
+export const CALL_EVERY_MS: Readonly<Record<Hunger, number>> = {
+  0: Infinity,
+  1: 30 * 60_000,
+  2: 10 * 60_000,
+  3: 3 * 60_000,
+  4: 60_000,
 };
 
 type Range = readonly [number, number];
@@ -254,6 +284,8 @@ export function start(seed: number, now: number, zeroAt: number): State {
     pellets: [],
     zeroAt,
     meals: 0,
+    // As if fed: a fish already hungry at launch calls at once.
+    call: { hunger: 0, since: now, nextAt: Infinity },
   };
 }
 
@@ -474,7 +506,32 @@ function substep(s: State, t: number, levelMs: number): State {
     }
   }
 
-  return { now: t, seed: d.seed(), body, facing, act, pellets, zeroAt, meals };
+  return { now: t, seed: d.seed(), body, facing, act, pellets, zeroAt, meals, call: s.call };
+}
+
+/**
+ * Steps the aquarium to `now`, and says what to play: the pop of a pellet
+ * eaten, or the fish calling for food. Like an Alerter alarm, the calls at
+ * one hunger last `callMs`, then the fish falls silent until it gets
+ * hungrier. A meal also starts the calls over, but never chimes.
+ */
+export function advance(state: State, now: number, config: Config): { state: State; sound: Sound | null } {
+  const next = step(state, now, config.levelMs);
+  const hunger = hungerLevel(hungerAt(next.zeroAt, now, config.levelMs));
+  const ate = next.meals !== state.meals;
+  const { call: last } = state;
+  const changed = hunger !== last.hunger;
+  // From `since`, not a stored deadline: a new callMs counts at once.
+  const repeats = !changed && now >= last.nextAt && now < last.since + config.callMs;
+  const calls = hunger !== 0 && !ate && (hunger > last.hunger || repeats);
+  const every = CALL_EVERY_MS[hunger];
+  const call = changed
+    ? { hunger, since: now, nextAt: now + every }
+    : calls
+      ? { ...last, nextAt: now + every }
+      : last;
+  const sound: Sound | null = ate ? { kind: "eat" } : calls ? { kind: "call", hunger } : null;
+  return { state: { ...next, call }, sound };
 }
 
 const SWIM_BEAT: readonly SwimPose[] = ["straight", "beatA", "straight", "beatB"];
